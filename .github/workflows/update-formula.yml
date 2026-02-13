@@ -1,0 +1,82 @@
+name: Update Formula
+
+on:
+  repository_dispatch:
+    types: [update-formula]
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Update formula
+        shell: bash
+        run: |
+          VERSION="${{ github.event.client_payload.version }}"
+          TAG="${{ github.event.client_payload.tag }}"
+          AMD64_SHA="${{ github.event.client_payload.amd64_sha }}"
+          ARM64_SHA="${{ github.event.client_payload.arm64_sha }}"
+          LINUX_SHA="${{ github.event.client_payload.linux_sha }}"
+
+          cat > Formula/anti-agent.rb << RUBY
+          class AntiAgent < Formula
+            desc "AI agent security tool - protect your system from risky AI agent commands"
+            homepage "https://github.com/ErdemCanK/Anti-Agent"
+            version "${VERSION}"
+            license "MIT"
+
+            if OS.mac? && Hardware::CPU.intel?
+              url "https://github.com/ErdemCanK/Anti-Agent/releases/download/${TAG}/anti-agent-macos-amd64.tar.gz"
+              sha256 "${AMD64_SHA}"
+            elsif OS.mac? && Hardware::CPU.arm?
+              url "https://github.com/ErdemCanK/Anti-Agent/releases/download/${TAG}/anti-agent-macos-arm64.tar.gz"
+              sha256 "${ARM64_SHA}"
+            elsif OS.linux?
+              url "https://github.com/ErdemCanK/Anti-Agent/releases/download/${TAG}/anti-agent-linux-amd64.tar.gz"
+              sha256 "${LINUX_SHA}"
+            end
+
+            head "https://github.com/ErdemCanK/Anti-Agent.git", branch: "master"
+
+            head do
+              depends_on "rust" => :build
+            end
+
+            def install
+              if build.head?
+                system "cargo", "build", "--release"
+                bin.install "target/release/anti-agent"
+              else
+                bin.install "anti-agent"
+              end
+            end
+
+            def caveats
+              <<~EOS
+                To get started, run the setup wizard:
+                  anti-agent setup
+
+                Then start the guardian:
+                  anti-agent guard start
+
+                You may need to restart your shell for the hook to take effect.
+              EOS
+            end
+
+            test do
+              system "#{bin}/anti-agent", "--version"
+            end
+          end
+          RUBY
+
+          # Remove leading spaces from heredoc
+          sed -i 's/^          //' Formula/anti-agent.rb
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/anti-agent.rb
+          git commit -m "formula: update to v${{ github.event.client_payload.version }}"
+          git push
